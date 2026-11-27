@@ -15,8 +15,8 @@
 
 ### Logo:
 
-![img](image-1.png)
-![img](image-2.png)
+![img](Imagenes/image-1.png)
+![img](Imagenes/image-2.png)
 
 ### Description:
 
@@ -29,10 +29,10 @@ El estudiante entra a la aplicación web, inicia sesión y entra a la página de
 ## Architecture
 
 ### C&C
-![img](C&C2.drawio.png)
+![img](Imagenes/C&C2.drawio.png)
 
 ### Deployment Structure 
-![img](new_deployment.drawio.png)
+![img](Imagenes/new_deployment.drawio.png)
 
 Debido a la ausencia de datos reales sobre la futura carga transacciónal de la aplicación, hay información critica faltante para un entorno de producción, entre las cuales estan:
 
@@ -49,10 +49,10 @@ Falta definir la cuota en GB requerida para los volúmenes de las bases de datos
 Falta realizar pruebas de estrés para ajustar los recursos de Docker.
 
 ### Layered Structure 
-![img](Layered_Structure.png)
+![img](Imagenes/Layered_Structure.png)
 
 ### Decomposition Structure 
-![img](Decomposition_Structure.png)
+![img](Imagenes/Decomposition_Structure.png)
 
 ### Description of architectural styles used
 
