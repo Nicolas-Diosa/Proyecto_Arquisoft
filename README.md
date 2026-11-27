@@ -32,7 +32,7 @@ El estudiante entra a la aplicación web, inicia sesión y entra a la página de
 ![img](C&C2.drawio.png)
 
 ### Deployment Structure 
-![img](Deployment_Structure.png)
+![img](new_deployment.drawio.png)
 
 Debido a la ausencia de datos reales sobre la futura carga transacciónal de la aplicación, hay información critica faltante para un entorno de producción, entre las cuales estan:
 
