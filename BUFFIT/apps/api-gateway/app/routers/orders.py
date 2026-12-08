@@ -12,19 +12,19 @@ async def proxy_orders(path: str, request: Request, user_payload: dict = Depends
     """Reenvía la petición recibida hacia el microservicio de Pedidos."""
     target_url = f"{settings.ORDERS_SERVICE_URL}/pedidos/{path}"
 
-    if request.method == "POST" and path.strip("/") == "crearOrden":
-            user_id = str(user_payload.get("sub", ""))
-            allowed, retry_after, msg, reason = await order_throttler.check(user_id)
-            if not allowed:
-                return JSONResponse(
-                    status_code=429,
-                    content={
-                        "error": msg,
-                        "retry_after": retry_after,
-                        "reason": reason,
-                    },
-                    headers={"Retry-After": str(retry_after)},
-                )
+    if settings.THROTTLING_ENABLED and request.method == "POST" and path.strip("/") == "crearOrden":
+        user_id = str(user_payload.get("sub", ""))
+        allowed, retry_after, msg, reason = await order_throttler.check(user_id)
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "error": msg,
+                    "retry_after": retry_after,
+                    "reason": reason,
+                },
+                headers={"Retry-After": str(retry_after)},
+            )
 
     body = await request.body()
     headers = dict(request.headers)
