@@ -174,5 +174,28 @@ Además no se van a dejar de lado esas peticiones “excluidas”, implementando
 
 
 ## How to run
+Se requiere tener previamnente Docker Desktop instalado y abierto o Docker y Docker Compose instalados y en ejecucion.
+### WINDOWS
 
-Ejecutar el archivo iniciar.bat.
+* Dirigirse al directirio "BUFFIT"
+* Ejecutar el archivo iniciar.bat
+
+Tambien se puede iniciar si el .bat:
+* Dirigirse al directorio "BUFFIT"
+* Ejecutar *docker compose --build*
+### Mac y Linux
+
+* Dirigirse al directirio "BUFFIT"
+* Dar permisos de ejecución al archivo iniciar.sh mediante: *chmod +x iniciar.sh*
+* Ejecutar el archivo iniciar.sh
+
+Tambien se puede iniciar si el .sh:
+* Dirigirse al directorio "BUFFIT"
+* Ejecutar *docker compose --build*
+
+## Opciones de "iniciar"
+
+* **./iniciar.sh o ./iniciar.bat:** construye y levanta todo bases, servicios y portal, ejecutando *docker compose up --build*.
+* **./iniciar.sh stop o ./iniciar.bat stop:** detiene todo pero conservando los datos de los volumenes, ejecutando *docker compose down*.
+* **./iniciar.sh reset o ./iniciar.bat reset:** detiene todo y BORRA usuarios, pedidos e inventario de los volumenes, ejecutando *docker compose down -v*.
+* **./iniciar.sh logs o ./iniciar.bat logs:** muestra los logs en vivo (Ctrl+C para salir), ejecutando *docker compose logs -f*.
