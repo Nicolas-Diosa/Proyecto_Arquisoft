@@ -16,12 +16,12 @@ Todo lo de este laboratorio está en `BUFFIT/k8s/`:
 ```
 BUFFIT/k8s/
 ├── 00-namespace.yaml              namespace "buffit"
-├── 01-secretos.yaml               credenciales de desarrollo (las mismas del docker-compose)
+├── (01-secretos.yaml)             credenciales: NO está en el repositorio, se crea en el paso 3
 ├── 10-dependencias.yaml           bd-usuarios, bd-inventario (Mongo), rabbitmq
 ├── 20-bd-pedidos-warm-spare.yaml  PARTE B: primaria, réplica y Services de la BD de pedidos
 ├── 30-monitor-failover.yaml       PARTE B: monitor de failover + permisos RBAC
 ├── 40-servicios.yaml              PARTE A: gestor-pedidos ×2, más usuarios, inventario y api-gateway
-├── diagramas/                     Vista A y Vista B (SVG)
+├── diagramas/                     Vista A y Vista B (PNG exportados de draw.io)
 ├── evidencias/                    salidas reales de kubectl, logs del monitor y resultados de la prueba
 └── pruebas/                       scripts para reproducir las pruebas
 ```
@@ -34,7 +34,7 @@ El código del monitor está en `BUFFIT/apps/monitor-failover/` y los cambios de
 
 ### Vista A — Cluster Pattern (gestor-pedidos)
 
-![Vista A](diagramas/vista-A-cluster.svg)
+![Vista A](diagramas/vista-A-cluster.drawio.png)
 
 - **Un solo nodo** (`docker-desktop`): el plano de control y todos los Pods corren en el mismo nodo. No hay Pods repartidos entre nodos.
 - El cliente externo entra por el **Service `api-gateway`** (NodePort 30800). El gateway llama al **Service `gestor-pedidos`** (ClusterIP), que reparte las conexiones entre los **2 Pods** con la etiqueta `app=gestor-pedidos`.
@@ -42,7 +42,7 @@ El código del monitor está en `BUFFIT/apps/monitor-failover/` y los cambios de
 
 ### Vista B — Passive Redundancy (Warm Spare) de la BD de Pedidos
 
-![Vista B](diagramas/vista-B-warm-spare.svg)
+![Vista B](diagramas/vista-B-warm-spare.drawio.png)
 
 - **Activa:** `bd-pedidos-a` atiende todas las lecturas y escrituras de pedidos.
 - **Respaldo (warm spare):** `bd-pedidos-b` recibe continuamente el WAL de la primaria (replicación en streaming) pero **no recibe tráfico**. El Service `db-pedidos`, que es el que usa el gestor de pedidos, solo apunta a la primaria.
@@ -100,12 +100,22 @@ docker build -t buffit/gestor-inventario:lab6  apps/gestor-inventario
 docker build -t buffit/api-gateway:lab6        apps/api-gateway
 docker build -t buffit/monitor-failover:lab6   apps/monitor-failover
 
-# 3. Desplegar todo (los archivos se aplican en orden numérico)
+# 3. Crear el namespace y el Secret con las credenciales (no se suben al repositorio).
+#    Usen los mismos valores del docker-compose y una clave cualquiera para la replicación.
+kubectl apply -f k8s/00-namespace.yaml
+kubectl -n buffit create secret generic buffit-secretos \
+  --from-literal=POSTGRES_USER=<usuario> --from-literal=POSTGRES_PASSWORD=<clave> \
+  --from-literal=REPLICATION_PASSWORD=<clave_replicacion> \
+  --from-literal=MONGO_USER=<usuario> --from-literal=MONGO_PASSWORD=<clave> \
+  --from-literal=RABBITMQ_USER=<usuario> --from-literal=RABBITMQ_PASSWORD=<clave> \
+  --from-literal=JWT_SECRET_KEY=<clave_jwt>
+
+# 4. Desplegar todo (los archivos se aplican en orden numérico)
 kubectl apply -f k8s/
 # OJO: volver a aplicar 20-bd-pedidos-warm-spare.yaml después de un failover devuelve el selector de
 # db-pedidos a member=a. Tras un failover use pruebas/restaurar_replica.sh, no "kubectl apply".
 
-# 4. Verificar
+# 5. Verificar
 kubectl -n buffit get deployment,replicaset,pods,services -o wide
 kubectl -n buffit get endpointslice -l kubernetes.io/service-name=gestor-pedidos
 curl http://localhost:30800/health
@@ -190,16 +200,18 @@ El **cliente externo** usa el Service `api-gateway` de tipo **NodePort 30800**. 
 
 Comandos y salidas completas en `evidencias/parteA-*.txt`, generados con `bash BUFFIT/k8s/pruebas/parteA_evidencias.sh`.
 
+> **Sobre las horas.** Todas las pruebas se hicieron el lunes 14 de diciembre de 2026, entre las 6 y las 7 p. m. En las tablas y el texto de este README las horas están en **hora de Colombia (UTC-5)**. Los archivos de `evidencias/` (logs, CSV, JSON) y los bloques de salida copiados tal cual están en **UTC**, que es lo que registran Kubernetes y PostgreSQL: allí 23:47 equivale a las 18:47 de Colombia. Por la misma razón los nombres de archivo llevan la hora UTC (`failover-20261214-234701-…` es la corrida de las 18:47).
+
 | Prueba | Resultado observado |
 |---|---|
 | Nodo y clúster | `docker-desktop Ready control-plane v1.34.1` |
 | Estado normal | Deployment `2/2`, ReplicaSet `DESIRED 2 / READY 2`, EndpointSlice con 2 IPs (10.1.0.24 y 10.1.0.25) |
 | Ruteo por el Service | 20 peticiones desde otro Pod a `http://gestor-pedidos:8004`: **11 al Pod 9s7tn y 9 al Pod g27cc** |
-| Borrado de un Pod | `kubectl delete pod gestor-pedidos-…-9s7tn` a las 23:26:51.759Z. El ReplicaSet creó `…-wjp4p` en menos de 1 s (`Pending`) |
-| Recuperación | 2/2 réplicas listas otra vez a las 23:27:13.642Z: **21,9 s** desde el borrado |
+| Borrado de un Pod | `kubectl delete pod gestor-pedidos-…-9s7tn` a las 18:26:51.759. El ReplicaSet creó `…-wjp4p` en menos de 1 s (`Pending`) |
+| Recuperación | 2/2 réplicas listas otra vez a las 18:27:13.642: **21,9 s** desde el borrado |
 | Servicio durante el borrado | Un cliente consultó "Mis pedidos" por el gateway cada 0,25 s durante 25 s: **27 de 27 respuestas HTTP 200** (`evidencias/parteA-cliente-durante-borrado.log`) |
-| Escalado | `kubectl scale --replicas=4` a las 23:27:18.959Z → **4/4 listas a las 23:27:38.6Z (≈ 20 s)**. EndpointSlice con 4 IPs |
-| Regreso a lo normal | `--replicas=2` a las 23:27:41.2Z → 2/2 a las 23:27:46.1Z (≈ 5 s) |
+| Escalado | `kubectl scale --replicas=4` a las 18:27:18.959 → **4/4 listas a las 18:27:38.6 (≈ 20 s)**. EndpointSlice con 4 IPs |
+| Regreso a lo normal | `--replicas=2` a las 18:27:41.2 → 2/2 a las 18:27:46.1 (≈ 5 s) |
 
 **¿El servicio siguió usable durante el reemplazo?** Sí, para este flujo: ninguna de las 27 peticiones falló. La razón es que el **otro** Pod seguía listo y el Service dejó de enviarle tráfico al Pod borrado en cuanto entró en `Terminating`. Es distinto a decir "el Pod nuevo quedó listo": el nuevo tardó 21,9 s, y en ese lapso el sistema funcionó con **una sola réplica**. Si las dos réplicas hubieran caído a la vez, sí habría habido corte. La latencia del cliente estuvo entre 0,1 s y 1,6 s; las peticiones más lentas fueron antes del borrado, así que no se deben al reemplazo sino a pausas del nodo de Docker Desktop.
 
@@ -330,7 +342,7 @@ Hicimos tres corridas completas con carga. La **corrida 2** usa el estímulo del
 | Failover completo | ≈ 59 s desde el borrado (**no cumple** la meta de 15 s) |
 | Pedidos perdidos | **0** de 207 confirmados |
 | Pedidos abandonados tras 8 reintentos | 18 (el cliente recibió el error; no quedaron "confirmados y perdidos") |
-| Errores del cliente | 19 peticiones sin respuesta a tiempo (gateway lento) y 5 HTTP 500 entre 23:57:37 y 23:57:45, cuando la réplica ya estaba promovida pero el Service aún apuntaba a la primaria borrada |
+| Errores del cliente | 19 peticiones sin respuesta a tiempo (gateway lento) y 5 HTTP 500 entre 18:57:37 y 18:57:45, cuando la réplica ya estaba promovida pero el Service aún apuntaba a la primaria borrada |
 | Efecto colateral | Una réplica de `gestor-pedidos` fue reiniciada por su `livenessProbe` durante la pausa |
 
 **Conclusión honesta:** el monitor en paralelo no basta. Lo que más pesa es **cómo muere la primaria en este entorno**. Cuando muere el proceso (`docker kill`, el estímulo del escenario), la meta se cumple con holgura: 3,1 s de failover y 4,2 s hasta el primer pedido. Cuando se borra el Pod a la fuerza, todo el nodo de Docker Desktop (un solo nodo, el mismo que corre la API de Kubernetes) se queda casi sin responder durante decenas de segundos, y ni la promoción ni la reconfiguración pueden avanzar. En ese caso **no se perdió ningún pedido confirmado**, pero la meta de tiempo **no se cumple**. En un clúster de varios nodos, con la réplica y el plano de control en máquinas distintas, este efecto no debería darse, pero **no lo medimos**.
@@ -339,22 +351,22 @@ Hicimos tres corridas completas con carga. La **corrida 2** usa el estímulo del
 
 Fuente: `evidencias/failover-20261214-234701-monitor.log` (monitor), `…-peticiones.csv` (una fila por petición HTTP) y `…-resumen.json`.
 
-| Hora (UTC) | Evento | Fuente |
+| Hora (Colombia) | Evento | Fuente |
 |---|---|---|
-| 23:47:01.163 | Arranca la carga: 20 estudiantes creando pedidos sin parar | script |
-| 23:47:00 → 23:47:40 | **La réplica se actualiza mientras la primaria atiende:** pedidos en la réplica 741 → 788 → 858 → 929 → 989 → 1030 → 1102 → 1155. Retraso de replicación entre 0 y 2824 bytes (2–13 ms) | `estado_replica`, `heartbeat_ok` |
-| 23:47:29.829 | Tres heartbeats lentos por la carga del nodo → **`falso_positivo_descartado`**: la confirmación de 5 s respondió y no se promovió nada | monitor |
-| **23:47:41.415** | **FALLA:** `docker kill` del contenedor `postgres` de `bd-pedidos-b` | script |
-| 23:47:41.450 | Primer error que ve un cliente después de la falla (HTTP 503 "reintentable") | CSV |
-| 23:47:41.855 | Primer heartbeat fallido (`Connection refused`) | monitor |
-| **23:47:43.856** | **DETECCIÓN:** 3 fallos + confirmación fallida (2,4 s después de la falla) | monitor |
-| 23:47:43.897 | Estado de la réplica antes de promover: `in_recovery: true`, **1166 pedidos**, última transacción aplicada **23:47:41.469** (alcanzó a recibir todo hasta el instante de la falla) | monitor |
-| 23:47:44.448 | **PROMOCIÓN:** `pg_promote()` terminó (0,6 s) | monitor |
-| 23:47:44.495 | **RECONFIGURACIÓN:** selector de `db-pedidos` → `member: a` | monitor |
-| **23:47:44.529** | **FAILOVER COMPLETO**, la nueva primaria acepta escrituras (**3,1 s después de la falla**) | monitor |
-| **23:47:45.573** | **Primer pedido confirmado** (HTTP 201) por el flujo real: estudiante → gateway → gestor-pedidos → nueva primaria (**4,2 s después de la falla**) | CSV |
-| 23:47:48.304 | Último 503 (conexiones viejas del pool, todavía reintentando) | CSV |
-| 23:47:48 → 23:48:34 | 11–19 pedidos confirmados por segundo, igual que antes de la falla | CSV |
+| 18:47:01.163 | Arranca la carga: 20 estudiantes creando pedidos sin parar | script |
+| 18:47:00 → 18:47:40 | **La réplica se actualiza mientras la primaria atiende:** pedidos en la réplica 741 → 788 → 858 → 929 → 989 → 1030 → 1102 → 1155. Retraso de replicación entre 0 y 2824 bytes (2–13 ms) | `estado_replica`, `heartbeat_ok` |
+| 18:47:29.829 | Tres heartbeats lentos por la carga del nodo → **`falso_positivo_descartado`**: la confirmación de 5 s respondió y no se promovió nada | monitor |
+| **18:47:41.415** | **FALLA:** `docker kill` del contenedor `postgres` de `bd-pedidos-b` | script |
+| 18:47:41.450 | Primer error que ve un cliente después de la falla (HTTP 503 "reintentable") | CSV |
+| 18:47:41.855 | Primer heartbeat fallido (`Connection refused`) | monitor |
+| **18:47:43.856** | **DETECCIÓN:** 3 fallos + confirmación fallida (2,4 s después de la falla) | monitor |
+| 18:47:43.897 | Estado de la réplica antes de promover: `in_recovery: true`, **1166 pedidos**, última transacción aplicada **18:47:41.469** (alcanzó a recibir todo hasta el instante de la falla) | monitor |
+| 18:47:44.448 | **PROMOCIÓN:** `pg_promote()` terminó (0,6 s) | monitor |
+| 18:47:44.495 | **RECONFIGURACIÓN:** selector de `db-pedidos` → `member: a` | monitor |
+| **18:47:44.529** | **FAILOVER COMPLETO**, la nueva primaria acepta escrituras (**3,1 s después de la falla**) | monitor |
+| **18:47:45.573** | **Primer pedido confirmado** (HTTP 201) por el flujo real: estudiante → gateway → gestor-pedidos → nueva primaria (**4,2 s después de la falla**) | CSV |
+| 18:47:48.304 | Último 503 (conexiones viejas del pool, todavía reintentando) | CSV |
+| 18:47:48 → 18:48:34 | 11–19 pedidos confirmados por segundo, igual que antes de la falla | CSV |
 
 Respuestas por segundo alrededor de la falla (inicio de la petición):
 
@@ -374,16 +386,16 @@ Respuestas por segundo alrededor de la falla (inicio de la petición):
 ### Exactitud del estado después del failover
 
 - **Pedidos perdidos: 0 de 1052.** Las 1052 claves que el cliente recibió como confirmadas (201/200) están en la nueva primaria. En la ventana de ±15 s alrededor de la falla hubo 289 pedidos confirmados y ninguno se perdió: **0 % frente a la meta de < 5 %**.
-- **Duplicados: 0.** Después de las dos corridas la tabla `orders` tiene 1793 filas y 1793 claves distintas (`SELECT COUNT(*), COUNT(DISTINCT idempotency_key)`).
+- **Duplicados: 0.** Después de las corridas 1 y 2 la tabla `orders` tiene 1793 filas y 1793 claves distintas (`SELECT COUNT(*), COUNT(DISTINCT idempotency_key)`).
 - **El reintento idempotente en acción** (clave `lab6-4-494c3e70d09e`):
 
   | Intento | Inicio | Resultado |
   |---|---|---|
-  | 1 | 23:47:41.351 | **503**. Pero el pedido **sí** se guardó a las 23:47:41.461, 50 ms antes del `docker kill`, y alcanzó a replicarse. Lo que falló fue la respuesta |
-  | 2 | 23:47:42.265 | 429 (Throttling) |
-  | 3 | 23:47:43.475 | 503 (failover en curso) |
-  | 4 | 23:47:45.175 | 503 (conexión vieja del pool) |
-  | 5 | 23:47:50.199 | **200 `Idempotent-Replay: true`, pedido #1172**: el mismo pedido, sin crear otro ni descontar inventario otra vez |
+  | 1 | 18:47:41.351 | **503**. Pero el pedido **sí** se guardó a las 18:47:41.461, 50 ms antes del `docker kill`, y alcanzó a replicarse. Lo que falló fue la respuesta |
+  | 2 | 18:47:42.265 | 429 (Throttling) |
+  | 3 | 18:47:43.475 | 503 (failover en curso) |
+  | 4 | 18:47:45.175 | 503 (conexión vieja del pool) |
+  | 5 | 18:47:50.199 | **200 `Idempotent-Replay: true`, pedido #1172**: el mismo pedido, sin crear otro ni descontar inventario otra vez |
 
   Sin la clave, este estudiante habría terminado con **dos** pedidos.
 - El monitor no hizo nada más después del failover: la antigua primaria quedó en estado `Error` y **no revivió** (`evidencias/failover-20261214-234701-pods-despues.txt`).
@@ -413,11 +425,11 @@ k8s_postgres_bd-pedidos-a  CPU=2.63%  MEM=44.84MiB / 512MiB
 
 | Medida | Valor (corrida 2) | Meta |
 |---|---|---|
-| Inyección de la falla | 23:47:41.415 | — |
-| Detección | 23:47:43.856 (+2,4 s) | — |
-| Failover completo (promoción + reconfiguración) | 23:47:44.529 (+3,1 s) | — |
-| Primera respuesta correcta tras la falla | 23:47:45.573 (**+4,2 s**) | **< 15 s ✔** (caída del proceso). Con borrado forzado del Pod: ✘, ver corrida 3 |
-| Peticiones fallidas (503) | 49 intentos alrededor de la falla (23:47:41–45), todos reintentados; 0 pedidos abandonados. Hubo otros 16 entre 23:47:20 y 23:47:25, con la primaria sana: una pausa del nodo hizo vencer el `connect_timeout` (3 s). Es la misma pausa que generó el falso positivo que el monitor descartó | — |
+| Inyección de la falla | 18:47:41.415 | — |
+| Detección | 18:47:43.856 (+2,4 s) | — |
+| Failover completo (promoción + reconfiguración) | 18:47:44.529 (+3,1 s) | — |
+| Primera respuesta correcta tras la falla | 18:47:45.573 (**+4,2 s**) | **< 15 s ✔** (caída del proceso). Con borrado forzado del Pod: ✘, ver corrida 3 |
+| Peticiones fallidas (503) | 49 intentos alrededor de la falla (18:47:41–45), todos reintentados; 0 pedidos abandonados. Hubo otros 16 entre 18:47:20 y 18:47:25, con la primaria sana: una pausa del nodo hizo vencer el `connect_timeout` (3 s). Es la misma pausa que generó el falso positivo que el monitor descartó | — |
 | Pérdida de datos | **0 %** (0 de 289 en la ventana; 0 de 1052 en total) | **< 5 % ✔** |
 | Duplicados | **0** | **0 ✔** |
 | Intervención humana | Ninguna: el monitor detectó, promovió y reconfiguró solo | **✔** |
@@ -475,7 +487,7 @@ La lección: en un Warm Spare, un failover innecesario no es gratis. Cambia la p
 | Promoción fallida | El monitor cambia el Service **mientras** promueve. Si `pg_promote()` fallara, el tráfico quedaría apuntando a una réplica de solo lectura (todas las escrituras darían 503) y un monitor reiniciado creería que esa es la primaria. Se registra en el log, pero no se revierte solo |
 | Meta de 15 s según el tipo de falla | Se cumple cuando muere el proceso de PostgreSQL (corrida 2), pero no cuando se borra el Pod a la fuerza en este clúster de un nodo (corrida 3, ≈ 59 s) |
 | Pausas del nodo | Docker Desktop tiene pausas de 2–5 s bajo carga. Producen 503 pasajeros (que el cliente reintenta) y heartbeats lentos (que la confirmación descarta) |
-| Credenciales | `01-secretos.yaml` tiene las mismas contraseñas de desarrollo que ya estaban en el `docker-compose.yml`. En un entorno real se crearían fuera del repositorio |
+| Credenciales | Las credenciales viven en un Secret de Kubernetes que se crea a mano (paso 3 de la sección 4) y no se suben al repositorio. Son las mismas de desarrollo del `docker-compose.yml`. En un entorno real vendrían de un gestor de secretos |
 | Segmentación de red | Docker Desktop no aplica `NetworkPolicy`, así que las redes del Lab 4 no se reproducen en Kubernetes |
 
 ### Recomendaciones para otros equipos
